@@ -30,9 +30,9 @@ object Poslovi {
     fun prepisi(context: Context, id: String) {
         Pozivi.izmeni(context, id) { it.copy(status = Poziv.STATUS_CEKA, greska = "") }
         val posao = OneTimeWorkRequestBuilder<PrepisPosao>()
-            .setInputData(workDataOf("id" to id))
+            .setInputData(workDataOf("id" to id, "trazeno" to System.currentTimeMillis()))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork("prepis-$id", ExistingWorkPolicy.REPLACE, posao)
     }
@@ -84,8 +84,21 @@ class PrepisPosao(context: Context, params: WorkerParameters) : Worker(context, 
         Pozivi.izmeni(ctx, id) { it.copy(status = Poziv.STATUS_RADI, greska = "") }
         val privremeni = mutableListOf<File>()
         return try {
-            val (zvuk, mime) = pripremi(ctx, Uri.parse(poziv.uri), privremeni)
-            val tekst = Gemini.prepisi(Podesavanja(ctx).geminiKljuc, Gemini.PODRAZUMEVANI_MODEL, zvuk, mime)
+            val pocetak = System.currentTimeMillis()
+            val red = if (runAttemptCount == 0) pocetak - inputData.getLong("trazeno", pocetak) else 0L
+            val kljuc = Podesavanja(ctx).geminiKljuc
+            var model = Gemini.MODEL_ZA_PREPIS
+            val tekst = try {
+                brzi(ctx, poziv, kljuc, privremeni)
+            } catch (e: Exception) {
+                if (e is IOException || kljuc.isBlank()) throw e
+                // Kvota, model ili odsečen prepis: opšti model je sporiji, ali nezavisan.
+                model = "${Gemini.PODRAZUMEVANI_MODEL} (${e.message})"
+                val (zvuk, mime) = pripremi(ctx, Uri.parse(poziv.uri), privremeni)
+                Gemini.prepisi(kljuc, Gemini.PODRAZUMEVANI_MODEL, zvuk, mime)
+            }
+            Dnevnik.upisi(ctx, "Prepis: snimak ${poziv.trajanjeMs / 1000} s, čekanje u redu ${red / 1000} s, " +
+                "obrada ${(System.currentTimeMillis() - pocetak) / 1000} s, $model")
             Pozivi.izmeni(ctx, id) { it.copy(status = Poziv.STATUS_GOTOVO, tekst = tekst, greska = "") }
             javi(ctx, poziv, "Prepis je gotov")
             Result.success()
@@ -100,6 +113,29 @@ class PrepisPosao(context: Context, params: WorkerParameters) : Worker(context, 
         } finally {
             privremeni.forEach { it.delete() }
         }
+    }
+
+    private fun brzi(ctx: Context, poziv: Poziv, kljuc: String, privremeni: MutableList<File>): String {
+        val uri = Uri.parse(poziv.uri)
+        val fajl = uri.takeIf { it.scheme == "file" }?.path?.let(::File)
+        if (fajl != null && !fajl.exists()) throw IllegalStateException("Snimak više ne postoji.")
+        val prepis = Prepis(ctx.cacheDir, { zvuk, mime -> Gemini.prepoznaj(kljuc, zvuk, mime) })
+        val dolazni = Sagovornici.zapis(ctx, poziv)?.dolazni
+        if (poziv.izvor == Poziv.IZVOR_APLIKACIJA && fajl?.extension == "wav") {
+            return prepis.uradi(null, { fajl }, dolazni)
+        }
+        val mime = Gemini.zaSlanje(vrsta(ctx, uri))
+        val kratak = poziv.trajanjeMs in 1..(Prepis.DEO_S * 1000).toLong()
+        val original = if (mime != null && kratak) {
+            val f = fajl ?: File(ctx.cacheDir, "prepis-${System.nanoTime()}").also { kopija ->
+                privremeni += kopija
+                ctx.contentResolver.openInputStream(uri)?.use { ulaz -> kopija.outputStream().use { ulaz.copyTo(it) } }
+                    ?: throw IllegalStateException("Snimak više ne postoji.")
+            }
+            f.takeIf { it.length() <= NAJVISE_ORIGINAL }?.let { it to mime }
+        } else null
+        val wav = File(ctx.cacheDir, "prepis-${System.nanoTime()}.wav").also { privremeni += it }
+        return prepis.uradi(original, { WavPretvarac.pretvori(ctx, uri, wav) }, dolazni)
     }
 
     private fun pripremi(ctx: Context, uri: Uri, privremeni: MutableList<File>): Pair<File, String> {
@@ -126,6 +162,11 @@ class PrepisPosao(context: Context, params: WorkerParameters) : Worker(context, 
             "flac" -> "audio/flac"
             else -> "audio/mp4"
         }
+    }
+
+    private companion object {
+        /** Veći original je brže sažeti nego poslati. */
+        const val NAJVISE_ORIGINAL = 6L * 1024 * 1024
     }
 
     private fun javi(ctx: Context, poziv: Poziv, poruka: String) {

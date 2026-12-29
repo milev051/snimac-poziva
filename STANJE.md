@@ -1,4 +1,6 @@
 # Stanje
+- 2026-12-30, 1.9: u prepisu stoji ime iz naslova i kad se dnevnik poziva ne poklopi, za stare i nove prepise, kopiranje i deljenje. Prepis radi `gemini-transcribe-1` sa sažetim zvukom: razgovor od oko 3 minuta za 6 do 10 s umesto preko minuta. Isti Gemini ključ, ništa novo ne treba uneti. JVM testovi 41/41.
+- Sledeći korak na telefonu: ažurirati na 1.9, otvoriti stari prepis (ime), dodirnuti „Prepiši ponovo“ i u Dnevniku snimanja pročitati red „Prepis: …“ sa trajanjem. Nije provereno na telefonu: brzina sažimanja i da li je „Ja“ uvek pravi glas; ako nije, dug pritisak → Zameni govornike.
 - 2026-12-29: lokalni APK 1.5 prikazuje ime ili broj uz pouzdano povezan prepis, uključujući kopiranje i deljenje. Izvorni prepis ostaje sačuvan. Kontakti su opciona dozvola, a ime se obrađuje lokalno.
 - 2026-12-29: verzija 1.8 dodaje dugme za ažuriranje na vrhu, automatsko preuzimanje i Androidovu potvrdu kada se završe snimanje i prepis. Svako novo izdanje ide na GitHub.
 - Objavljeno izdanje v1.8 (kod 8). GitHub Actions je završio objavu, svih 26 JVM testova prolazi. Preuzeti APK ima sertifikat izdanja 1.4. Verzije 1.4 i 1.5 prepoznaju v1.8 kao novije izdanje.

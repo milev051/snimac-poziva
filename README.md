@@ -28,8 +28,8 @@ U podešavanjima biraš **način snimanja**:
   vodi do mesta gde se on uključuje.
 
 Snimanje kreće odmah kad poziv počne (javljanje ili biranje broja). Izvor
-koji 3 sekunde daje samo nule zamenjuje sledeći. Kad nema zasebnih traka,
-govornike razdvaja Gemini, po glasu: `Ja:` i `Sagovornik:`, uz vreme `[mm:ss]`.
+koji 3 sekunde daje samo nule zamenjuje sledeći. Glasove razdvaja Gemini, a
+ko je `Ja:`, a ko `Sagovornik:` odlučuje telefon (vidi Prepis).
 Sve to se upisuje u karticu **Dnevnik snimanja** u aplikaciji.
 
 Sopstveni snimak je WAV, 16 kHz mono (oko 2 MB po minutu), preko
@@ -42,23 +42,35 @@ poziva se pojača do 24× tako da glasni delovi budu blizu punog nivoa
 - Ne radi se tokom poziva. Dugme **Prepiši** na svakom pozivu; bez interneta
   prepis čeka u redu i kreće čim se veza vrati (WorkManager).
 - Treba **Gemini API ključ** (besplatan: aistudio.google.com/apikey), upisuje se u
-  aplikaciji. Model je stalan: `gemini-flash-latest`.
-- m4a/amr se pre slanja pretvaraju u WAV 16 kHz mono; veći od 14 MB idu preko
-  Files API-ja.
+  aplikaciji.
+- Prepis radi `gemini-transcribe-1`, model za gotove snimke: vraća vreme i glas
+  za svaku reč. Naš WAV se pre slanja sažme u m4a (oko osam puta manje); m4a,
+  mp3, ogg i flac do 6 MB idu kakvi jesu, ostalo se prvo pretvori.
+- Snimak duži od 14,5 minuta ide u delovima sa preklopom od 40 s, jer model
+  razdvaja glasove do 15 minuta; isti glas se u sledećem delu nalazi po rečima
+  iz preklopa.
+- „Ja“ je glas koji je na snimku jasno jači. Kad su podjednako jaki, odlučuje
+  smer iz dnevnika poziva: prvi progovori onaj koji se javio. Ako ipak pogreši,
+  dug pritisak na poziv → **Zameni govornike**.
+- Rezerva je opšti model `gemini-flash-latest`, sporiji, kad prvi ne uspe.
+- Odsečen prepis je greška i ponavlja se: nezavršen odgovor servera, vremena
+  koja skaču unazad ili više od 30 s glasnog zvuka bez ijedne reči.
+- Trajanje svakog prepisa piše u kartici **Dnevnik snimanja**. Merenja:
+  `docs/brzina-prepisa.md`.
 - U otvorenom prepisu, kopiji i pri deljenju, „Sagovornik“ postaje ime ili broj
   iz dnevnika poziva ako se sa snimkom poklapa tačno jedan zapis po vremenu i
-  trajanju. Za ugrađeni snimač vreme se čita iz prepoznatljivog naziva fajla
-  ili iz usklađenih vremena upisa i poslednje izmene. Kod uvezenih fajlova za
+  trajanju. Naš snimak kod odlaznog poziva traje i dok telefon zvoni, a kod
+  dolaznog kreće tek javljanjem, pa se zvonjava računa posebno. Ako dnevnik ne
+  da ime, koristi se ime ili broj iz naslova poziva; opšti naslovi („Poziv“,
+  datum, naziv uvezenog fajla) nisu ime. Naslov i oznaka su uvek isti.
+  Za ugrađeni snimač vreme se čita iz prepoznatljivog naziva fajla ili iz usklađenih vremena upisa i poslednje izmene. Kod uvezenih fajlova za
   povezivanje se koristi samo prepoznatljiv vremenski zapis snimača u nazivu.
-  Sam naziv fajla nije dokaz identiteta.
 - Dozvola **Kontakti (opciono)** omogućava da se ime pronađe u imeniku po
   broju otkrivenom u dnevniku poziva kad dnevnik nema ime. Bez nje se i dalje
-  koristi ime iz dnevnika ili poznati broj. Ako nema pouzdane veze ili je broj
-  skriven, ostaje „Sagovornik“. Oznake „Sagovornik 1“, „Sagovornik 2“ ostaju
-  pri razgovoru sa više sagovornika.
-- Ime iz dnevnika ili imenika obrađuje se na telefonu. Gemini i dalje dobija isto
-  uputstvo za oznake. Postojeći prepisi prikazuju ime čim se poziv može povezati,
-  uz sačuvan original i bez ponovnog prepisivanja.
+  koristi ime iz dnevnika, naslova ili poznati broj. Ako nema ničeg od toga,
+  ostaje „Sagovornik“. Oznake „Sagovornik 1“, „Sagovornik 2“ ostaju pri razgovoru sa više sagovornika.
+- Ime iz dnevnika ili imenika obrađuje se na telefonu i ne šalje se Gemini-ju.
+  Postojeći prepisi prikazuju ime čim se otvore, uz sačuvan original i bez ponovnog prepisivanja.
 
 ## Ažuriranje
 

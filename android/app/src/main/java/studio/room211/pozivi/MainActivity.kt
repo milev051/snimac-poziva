@@ -265,6 +265,10 @@ class MainActivity : AppCompatActivity() {
     private fun meni(p: Poziv) {
         val stavke = mutableListOf<Pair<String, () -> Unit>>()
         if (p.status == Poziv.STATUS_GOTOVO) stavke += "Prepiši ponovo" to { prepisi(p) }
+        if (p.status == Poziv.STATUS_GOTOVO && OznakeGovornika.moguDaSeZamene(p.tekst)) stavke += "Zameni govornike" to {
+            Pozivi.izmeni(this, p.id) { it.copy(tekst = OznakeGovornika.zameni(it.tekst)) }
+            poruka("Govornici su zamenjeni")
+        }
         stavke += "Podeli snimak" to { podeliSnimak(p) }
         if (p.izvor != Poziv.IZVOR_SISTEM) stavke += "Obriši snimak" to {
             MaterialAlertDialogBuilder(this).setTitle("Obrisati snimak i prepis?")
@@ -301,11 +305,15 @@ class MainActivity : AppCompatActivity() {
         ucitavaPrepis = true
         val app = applicationContext
         thread {
-            val prepis = OznakeGovornika.prikazi(p.tekst, Sagovornici.imeIliBroj(app, p))
+            val izDnevnika = Sagovornici.imeIliBroj(app, p)
+            val izNaslova = SistemskiSnimci.imeIzNaslova(p)
+            val ime = OznakeGovornika.bezbednaOznaka(izDnevnika) ?: izNaslova
+            val prepis = OznakeGovornika.prikazi(p.tekst, ime)
+            if (izNaslova == null && ime != null) Pozivi.izmeni(app, p.id) { it.copy(naziv = ime) }
             runOnUiThread {
                 ucitavaPrepis = false
                 if (!isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    otvoriPrepis(p.naziv, prepis)
+                    otvoriPrepis(ime ?: p.naziv, prepis)
                 }
             }
         }

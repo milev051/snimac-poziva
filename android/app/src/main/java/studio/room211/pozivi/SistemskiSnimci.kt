@@ -104,6 +104,33 @@ object SistemskiSnimci {
         }.getOrNull()
     }
 
+    /** „uvoz:uvoz_1700000000000_Call recording….m4a“ → naziv fajla pre uvoza. */
+    internal fun imeUvezenog(id: String) = id.replace(Regex("^uvoz:(uvoz_)?\\d+_"), "")
+
+    private val OPSTE = Regex(
+        """(poziv|snimak|snimanje|audio|zvuk|glas|voice|call|rec|record|recording|sound|track|nepoznat[aio]?|unknown|privat\p{L}*|private|skriven\p{L}*|hidden|broj|number|govorni|sagovornik|ja|ptt|aud|whatsapp|wa)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Ime ili broj iz naslova poziva, ili null kad je naslov opšti („Poziv“,
+     * datum, naziv uvezenog fajla). Uvezen fajl se priznaje samo sa nazivom
+     * telefonskog snimača, jer mu naslov inače može biti bilo šta.
+     */
+    internal fun imeIzNaslova(poziv: Poziv): String? {
+        val naslov = OznakeGovornika.bezbednaOznaka(poziv.naziv) ?: return null
+        if (poziv.izvor == Poziv.IZVOR_UVOZ) {
+            val fajl = imeUvezenog(poziv.id).lowercase()
+            if (PREFIKSI.none { fajl.startsWith(it) }) return null
+        }
+        if (naslov.none(Char::isLetter)) {
+            val datum = Regex("""\d{6,8}[ _-]+\d{4,6}|(19|20)\d{12}|\d{4}-\d{2}-\d{2}.*""").matches(naslov)
+            return if (datum) null else telefonskiBroj(naslov)
+        }
+        val reci = Regex("""\p{L}+""").findAll(naslov).map { it.value }.toList()
+        return naslov.takeIf { reci.any { rec -> !OPSTE.matches(rec) } }
+    }
+
     /** „Call recording Marko_241021_101500.m4a“ → „Marko“. */
     internal fun naziv(imeFajla: String): String {
         var s = imeFajla.substringBeforeLast('.')

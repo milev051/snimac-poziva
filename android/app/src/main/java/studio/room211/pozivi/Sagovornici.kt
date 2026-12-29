@@ -13,6 +13,8 @@ internal data class VremeSnimka(
     val trajanje: Long,
     val vremeZavrsetka: Boolean = false,
     val brojIzFajla: String? = null,
+    /** Naš snimak kreće javljanjem ili biranjem, pa ne traje koliko razgovor u dnevniku. */
+    val izAplikacije: Boolean = false,
 ) {
     val okvirniPocetak: Long get() = if (vremeZavrsetka) vreme - trajanje else vreme
 }
@@ -23,6 +25,7 @@ internal data class ZapisPoziva(
     val ime: String?,
     val broj: String?,
     val prikazDozvoljen: Boolean = true,
+    val dolazni: Boolean? = null,
 ) {
     fun oznakaImeIliBroj(izKontakata: (String) -> String?): String? {
         if (!prikazDozvoljen) return null
@@ -45,10 +48,13 @@ internal object Sagovornici {
     private const val ODSTUPANJE_TRAJANJA_MS = 3_000L
     private const val KASNJENJE_UPISA_MS = 5_000L
     private const val PRETRAGA_MS = KASNJENJE_UPISA_MS + ODSTUPANJE_TRAJANJA_MS
+    private const val NAJDUZE_ZVONI_MS = 120_000L
 
     fun poklapanje(snimak: VremeSnimka, dnevnik: List<ZapisPoziva>): ZapisPoziva? =
         dnevnik.singleOrNull { poziv ->
-            if (snimak.trajanje <= 0 || poziv.trajanje <= 0 ||
+            if (snimak.izAplikacije) {
+                nasSnimak(snimak, poziv)
+            } else if (snimak.trajanje <= 0 || poziv.trajanje <= 0 ||
                 abs(poziv.trajanje - snimak.trajanje) > ODSTUPANJE_TRAJANJA_MS
             ) {
                 false
@@ -62,28 +68,48 @@ internal object Sagovornici {
             snimak.brojIzFajla == null || cifreBroja(poziv.broj) == cifreBroja(snimak.brojIzFajla)
         }
 
-    fun imeIliBroj(context: Context, poziv: Poziv): String? {
+    /**
+     * Dnevnik beleži početak zvonjave i trajanje samo razgovora. Naš snimak kod
+     * odlaznog poziva kreće biranjem (duži je za zvonjavu), a kod dolaznog
+     * javljanjem (kreće kasnije za zvonjavu).
+     */
+    private fun nasSnimak(snimak: VremeSnimka, poziv: ZapisPoziva): Boolean {
+        if (snimak.trajanje <= 0 || poziv.trajanje <= 0) return false
+        val kasni = snimak.vreme - poziv.pocetak
+        val duzi = snimak.trajanje - poziv.trajanje
+        val odlazni = abs(kasni) <= ODSTUPANJE_POCETKA_MS && duzi in -ODSTUPANJE_TRAJANJA_MS..NAJDUZE_ZVONI_MS
+        val dolazni = kasni in -ODSTUPANJE_POCETKA_MS..NAJDUZE_ZVONI_MS && abs(duzi) <= ODSTUPANJE_TRAJANJA_MS
+        return when (poziv.dolazni) {
+            true -> dolazni
+            false -> odlazni
+            null -> odlazni || dolazni
+        }
+    }
+
+    fun imeIliBroj(context: Context, poziv: Poziv): String? =
+        zapis(context, poziv)?.oznakaImeIliBroj { imeIzKontakata(context, it) }
+
+    fun zapis(context: Context, poziv: Poziv): ZapisPoziva? {
         if (context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return null
         val snimak = when (poziv.izvor) {
-            Poziv.IZVOR_APLIKACIJA -> VremeSnimka(poziv.vreme, poziv.trajanjeMs)
+            Poziv.IZVOR_APLIKACIJA -> VremeSnimka(poziv.vreme, poziv.trajanjeMs, izAplikacije = true)
             Poziv.IZVOR_SISTEM -> SistemskiSnimci.vremeZaDnevnik(context, poziv)
             Poziv.IZVOR_UVOZ -> {
-                val ime = poziv.id.removePrefix("uvoz:").substringAfter('_', "")
-                SistemskiSnimci.vremeIzImena(ime, poziv.trajanjeMs)
+                SistemskiSnimci.vremeIzImena(SistemskiSnimci.imeUvezenog(poziv.id), poziv.trajanjeMs)
             }
             else -> null
         } ?: return null
         if (snimak.okvirniPocetak <= 0 || snimak.trajanje <= 0) return null
 
-        val zapisi = zapisiIzDnevnika(context, snimak.okvirniPocetak)
-        return poklapanje(snimak, zapisi)?.oznakaImeIliBroj { imeIzKontakata(context, it) }
+        val ranije = if (snimak.izAplikacije) NAJDUZE_ZVONI_MS else PRETRAGA_MS
+        return poklapanje(snimak, zapisiIzDnevnika(context, snimak.okvirniPocetak, ranije))
     }
 
-    private fun zapisiIzDnevnika(context: Context, pocetak: Long): List<ZapisPoziva> = runCatching {
-        val kolone = arrayOf(Calls.DATE, Calls.DURATION, Calls.CACHED_NAME, Calls.NUMBER, Calls.NUMBER_PRESENTATION)
+    private fun zapisiIzDnevnika(context: Context, pocetak: Long, ranije: Long): List<ZapisPoziva> = runCatching {
+        val kolone = arrayOf(Calls.DATE, Calls.DURATION, Calls.CACHED_NAME, Calls.NUMBER, Calls.NUMBER_PRESENTATION, Calls.TYPE)
         val uslov = "${Calls.DATE} BETWEEN ? AND ? AND ${Calls.TYPE} IN (?, ?) AND ${Calls.DURATION} > 0"
         val argumenti = arrayOf(
-            (pocetak - PRETRAGA_MS).toString(), (pocetak + PRETRAGA_MS).toString(),
+            (pocetak - ranije).toString(), (pocetak + PRETRAGA_MS).toString(),
             Calls.INCOMING_TYPE.toString(), Calls.OUTGOING_TYPE.toString(),
         )
         context.contentResolver.query(Calls.CONTENT_URI, kolone, uslov, argumenti, null)?.use { c ->
@@ -95,6 +121,7 @@ internal object Sagovornici {
                         ime = c.getString(2),
                         broj = c.getString(3),
                         prikazDozvoljen = c.getInt(4) == Calls.PRESENTATION_ALLOWED,
+                        dolazni = c.getInt(5) == Calls.INCOMING_TYPE,
                     ))
                 }
             }
