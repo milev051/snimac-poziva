@@ -11,7 +11,6 @@ import android.media.audiofx.AutomaticGainControl
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.CallLog
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -248,31 +247,17 @@ class SnimacServis : AccessibilityService() {
                 val poziv = Poziv(
                     id = "app:${f.name}",
                     uri = android.net.Uri.fromFile(f).toString(),
-                    naziv = sagovornik(vreme) ?: "Poziv",
+                    naziv = "Poziv",
                     vreme = vreme,
                     trajanjeMs = trajanje,
                     izvor = Poziv.IZVOR_APLIKACIJA,
                 )
-                Pozivi.dodaj(this, listOf(poziv))
+                thread {
+                    val naziv = Sagovornici.imeIliBroj(this, poziv) ?: poziv.naziv
+                    Pozivi.dodaj(this, listOf(poziv.copy(naziv = naziv)))
+                }
             }, 2_500)
         }
-    }
-
-    /** Ime ili broj iz dnevnika poziva, ako je dozvola data. */
-    private fun sagovornik(okoVremena: Long): String? {
-        if (checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return null
-        return runCatching {
-            contentResolver.query(
-                CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.DATE),
-                "${CallLog.Calls.DATE} > ?",
-                arrayOf((okoVremena - 120_000).toString()),
-                "${CallLog.Calls.DATE} DESC",
-            )?.use { c ->
-                if (!c.moveToFirst()) null
-                else c.getString(0)?.takeIf { it.isNotBlank() } ?: c.getString(1)
-            }
-        }.getOrNull()
     }
 
     private fun prikaziObavestenje() {

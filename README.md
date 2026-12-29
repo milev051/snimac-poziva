@@ -45,6 +45,20 @@ poziva se pojača do 24× tako da glasni delovi budu blizu punog nivoa
   aplikaciji. Model je stalan: `gemini-flash-latest`.
 - m4a/amr se pre slanja pretvaraju u WAV 16 kHz mono; veći od 14 MB idu preko
   Files API-ja.
+- U otvorenom prepisu, kopiji i pri deljenju, „Sagovornik“ postaje ime ili broj
+  iz dnevnika poziva ako se sa snimkom poklapa tačno jedan zapis po vremenu i
+  trajanju. Za ugrađeni snimač vreme se čita iz prepoznatljivog naziva fajla
+  ili iz usklađenih vremena upisa i poslednje izmene. Kod uvezenih fajlova za
+  povezivanje se koristi samo prepoznatljiv vremenski zapis snimača u nazivu.
+  Sam naziv fajla nije dokaz identiteta.
+- Dozvola **Kontakti (opciono)** omogućava da se ime pronađe u imeniku po
+  broju otkrivenom u dnevniku poziva kad dnevnik nema ime. Bez nje se i dalje
+  koristi ime iz dnevnika ili poznati broj. Ako nema pouzdane veze ili je broj
+  skriven, ostaje „Sagovornik“. Oznake „Sagovornik 1“, „Sagovornik 2“ ostaju
+  pri razgovoru sa više sagovornika.
+- Ime iz dnevnika ili imenika obrađuje se na telefonu. Gemini i dalje dobija isto
+  uputstvo za oznake. Postojeći prepisi prikazuju ime čim se poziv može povezati,
+  uz sačuvan original i bez ponovnog prepisivanja.
 
 ## Ažuriranje
 
@@ -71,6 +85,18 @@ cd android
 ./build.sh          # testovi + release APK
 ./build.sh install  # i instalacija preko adb
 ```
+
+Za lokalni APK koji se instalira preko objavljenog, proveri redni broj
+poslednjeg izdanja i broj poslednjeg pokretanja workflow-a Izdanje. Izaberi kod
+veći od objavljenog i najviše jednak sledećem broju workflow-a. Na primer, posle
+izdanja i workflow-a broj 4:
+
+```bash
+ORG_GRADLE_PROJECT_verzijaKod=5 ORG_GRADLE_PROJECT_verzijaIme=1.5 ./build.sh
+```
+
+Stalni potpis proveri poređenjem SHA-256 otiska sertifikata iz
+`apksigner verify --print-certs` sa otiskom APK-a iz poslednjeg izdanja.
 
 ## Pravno
 

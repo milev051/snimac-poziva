@@ -25,6 +25,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.DynamicColors
@@ -45,12 +46,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var azuriranjeDugme: MaterialButton
     private lateinit var azuriranjeTekst: TextView
     private var izdanje: Azuriranje.Izdanje? = null
+    private var ucitavaPrepis = false
     private lateinit var dnevnikTekst: TextView
     private val promena: () -> Unit = { runOnUiThread { osveziListu(); osveziDnevnik() } }
 
     private val traziDozvole = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         osveziDozvole()
         skeniraj()
+    }
+    private val traziKontakte = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        osveziDozvole()
     }
     private val izaberiSnimak = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) thread {
@@ -169,6 +174,10 @@ class MainActivity : AppCompatActivity() {
         if (!Azuriranje.smeDaInstalira(this)) stavke += Triple("Instaliranje ažuriranja", "da dugme za ažuriranje može da instalira novu verziju") {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
         }
+        if (!ima(Manifest.permission.READ_CONTACTS)) stavke += Triple(
+            "Kontakti (opciono)",
+            "Da u prepisu vidiš ime i kad ga nema u dnevniku poziva. Imena iz kontakata ostaju na telefonu. Bez dozvole prepis i dalje radi.",
+        ) { traziKontakte.launch(Manifest.permission.READ_CONTACTS) }
         if (stavke.isEmpty()) return
         val (kartica, sadrzaj) = kartica("Nedostaju dozvole")
         stavke.forEach { (naslov, opis, akcija) ->
@@ -280,19 +289,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun prikaziPrepis(p: Poziv) {
+        if (ucitavaPrepis) return
+        ucitavaPrepis = true
+        val app = applicationContext
+        thread {
+            val prepis = OznakeGovornika.prikazi(p.tekst, Sagovornici.imeIliBroj(app, p))
+            runOnUiThread {
+                ucitavaPrepis = false
+                if (!isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    otvoriPrepis(p.naziv, prepis)
+                }
+            }
+        }
+    }
+
+    private fun otvoriPrepis(naziv: String, prepis: String) {
         val tekst = TextView(this).apply {
-            text = p.tekst
+            text = prepis
             setTextIsSelectable(true)
             setPadding(dp(24), dp(8), dp(24), dp(8))
         }
-        MaterialAlertDialogBuilder(this).setTitle(p.naziv)
+        MaterialAlertDialogBuilder(this).setTitle(naziv)
             .setView(ScrollView(this).apply { addView(tekst) })
             .setPositiveButton("Kopiraj") { _, _ ->
-                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(p.naziv, p.tekst))
+                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(naziv, prepis))
             }
             .setNeutralButton("Podeli") { _, _ ->
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, p.naziv).putExtra(Intent.EXTRA_TEXT, p.tekst), p.naziv))
+                    .putExtra(Intent.EXTRA_SUBJECT, naziv).putExtra(Intent.EXTRA_TEXT, prepis), naziv))
             }
             .setNegativeButton("Zatvori", null)
             .show()
