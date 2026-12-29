@@ -52,6 +52,16 @@ class AzuriranjeTest {
     }
 
     @Test
+    fun otvaranjePonovoProveravaGitHubBezPrekidanjaAktivnogAzuriranja() {
+        assertTrue(proveraPriOtvaranju(POCETNO, null, 0))
+        assertFalse(proveraPriOtvaranju(PONOVI, 10_000, 12_000))
+        assertTrue(proveraPriOtvaranju(PONOVI, 10_000, 70_000))
+        assertFalse(proveraPriOtvaranju(PREUZIMANJE, 10_000, 70_000))
+        assertFalse(proveraPriOtvaranju(SPREMNO, 10_000, 70_000))
+        assertFalse(proveraPriOtvaranju(INSTALACIJA, 10_000, 70_000))
+    }
+
+    @Test
     fun pokusanoSeNePonavljaAutomatskiAliDugmeRadi() {
         assertEquals(CEKAJ, korakAzuriranja(PREUZIMANJE, true, false, true, rucno = true))
         assertEquals(CEKAJ, korakAzuriranja(INSTALACIJA, true, false, true))

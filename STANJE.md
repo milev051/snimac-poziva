@@ -1,6 +1,6 @@
 # Stanje
 - 2026-12-29: lokalni APK 1.5 prikazuje ime ili broj uz pouzdano povezan prepis, uključujući kopiranje i deljenje. Izvorni prepis ostaje sačuvan. Kontakti su opciona dozvola, a ime se obrađuje lokalno.
-- 2026-12-29: verzija 1.6 dodaje dugme za ažuriranje na vrhu, automatsko preuzimanje i Androidovu potvrdu kada se završe snimanje i prepis. Svako novo izdanje ide na GitHub.
+- 2026-12-29: verzija 1.7 dodaje dugme za ažuriranje na vrhu, automatsko preuzimanje i Androidovu potvrdu kada se završe snimanje i prepis. Svako novo izdanje ide na GitHub.
 - Otvoreno na fizičkom telefonu: ažuriranje preko 1.4 i 1.5, red čekanja i povratak posle otkazivanja instalacije, uparivanje sa Samsungovim dnevnikom.
 _2026-10-22_
 - Od verzije 1.3 snimanje i obaveštenje kreću odmah. U podešavanjima se biraju zvuk telefona pa mikrofon, samo mikrofon ili ugrađeni snimač telefona.

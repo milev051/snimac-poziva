@@ -8,4 +8,5 @@
 
 - Svaka nova verzija Poziva ide na GitHub bez dodatne potvrde. Ovo zamenjuje raniju odluku o lokalnoj verziji 1.5 bez objave.
 - Na vrhu je dugme po uzoru na Diktat. Automatsko preuzimanje i Androidova potvrda instalacije zamenjuju oktobarsku odluku o ažuriranju samo na dugme. Isti automatski pokušaj se pamti po izdanju da se potvrda ne bi stalno otvarala.
-- Od izdanja 1.6, kod verzije je broj pokretanja workflow-a plus jedan. Lokalni APK 1.5 već ima kod 5.
+- Posle lokalne 1.5, kod verzije je broj pokretanja workflow-a plus jedan. Lokalni APK 1.5 već ima kod 5.
+- Povratak u aplikaciju posle najmanje minuta od prethodne provere traži sveže izdanje, uz zadržan ručni pokušaj istog izdanja i privremenu zaštitu aktivnog ažuriranja.

@@ -52,7 +52,15 @@ internal fun tekstAzuriranja(
     return "Verzija $verzija\n$opis"
 }
 
+internal fun proveraPriOtvaranju(stanje: StanjeAzuriranja, poslednja: Long?, sada: Long): Boolean {
+    if (stanje in setOf(StanjeAzuriranja.PROVERA, StanjeAzuriranja.PREUZIMANJE,
+            StanjeAzuriranja.SPREMNO, StanjeAzuriranja.INSTALACIJA)
+    ) return false
+    return poslednja == null || sada - poslednja >= 60_000
+}
+
 internal class TokAzuriranja {
+    var poslednjaProvera: Long? = null
     var stanje = StanjeAzuriranja.POCETNO
     var izdanje: Azuriranje.Izdanje? = null
     var apk: java.io.File? = null

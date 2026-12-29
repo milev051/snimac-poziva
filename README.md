@@ -65,11 +65,11 @@ poziva se pojača do 24× tako da glasni delovi budu blizu punog nivoa
 Svaka nova verzija Poziva objavljuje se na GitHub-u bez dodatne potvrde.
 Push na `main` koji menja `android/` ili workflow pokreće
 `.github/workflows/izdanje.yml`: testove, potpisivanje stalnim ključem i
-objavu APK-a. Od izdanja 1.6 kod verzije je broj pokretanja workflow-a plus
+objavu APK-a. Posle lokalne 1.5 kod verzije je broj pokretanja workflow-a plus
 jedan, jer je kod 5 upotrebljen za lokalni APK 1.5.
 
 Dugme na vrhu pokazuje instaliranu verziju i stanje ažuriranja. Pozivi pri
-otvaranju proveravaju GitHub. Kada je dozvoljena instalacija iz Poziva,
+otvaranju proveravaju GitHub. Kratak povratak iz podešavanja ili instalatera ne pokreće novu proveru. Kada je dozvoljena instalacija iz Poziva,
 aplikacija sama preuzima novo izdanje i otvara Androidovu potvrdu. Ako
 dozvola nedostaje, dugme otvara njena podešavanja. Ažuriranje čeka kraj poziva,
 snimanja i prepisa. Posle otkazivanja ili greške isti pokušaj pokreće se

@@ -102,9 +102,6 @@ class MainActivity : AppCompatActivity() {
             if (nedostaju.isNotEmpty()) traziDozvole.launch(nedostaju.toTypedArray())
         }
         otvoriIzObavestenja(intent)
-        if (tokAzuriranja.stanje in setOf(StanjeAzuriranja.POCETNO, StanjeAzuriranja.AZURNO, StanjeAzuriranja.GRESKA_PROVERE)) {
-            proveriAzuriranje()
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -119,6 +116,9 @@ class MainActivity : AppCompatActivity() {
         osveziListu()
         skeniraj()
         osveziDnevnik()
+        if (proveraPriOtvaranju(tokAzuriranja.stanje, tokAzuriranja.poslednjaProvera, android.os.SystemClock.elapsedRealtime())) {
+            proveriAzuriranje()
+        }
         azuriranjeHandler.post(azuriranjeTick)
     }
 
@@ -428,16 +428,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun proveriAzuriranje() {
+        val prethodnoStanje = tokAzuriranja.stanje
+        val prethodnoIzdanje = tokAzuriranja.izdanje
+        tokAzuriranja.poslednjaProvera = android.os.SystemClock.elapsedRealtime()
         tokAzuriranja.stanje = StanjeAzuriranja.PROVERA
         val verzija = verzijaAplikacije
         thread {
             val rezultat = runCatching { Azuriranje.poslednje() }
             runOnUiThread {
-                tokAzuriranja.izdanje = rezultat.getOrNull()?.takeIf { Azuriranje.novije(verzija, it.oznaka) }
-                tokAzuriranja.stanje = when {
-                    rezultat.isFailure -> StanjeAzuriranja.GRESKA_PROVERE
-                    tokAzuriranja.izdanje != null -> StanjeAzuriranja.NOVO
-                    else -> StanjeAzuriranja.AZURNO
+                val izdanje = rezultat.getOrNull()?.takeIf { Azuriranje.novije(verzija, it.oznaka) }
+                if (rezultat.isFailure && prethodnoIzdanje != null) {
+                    // Ponovni ručni pokušaj ostaje dostupan i ako GitHub privremeno nije dostupan.
+                    tokAzuriranja.stanje = prethodnoStanje
+                } else {
+                    tokAzuriranja.izdanje = izdanje
+                    val isto = izdanje != null && izdanje == prethodnoIzdanje
+                    if (!isto) tokAzuriranja.apk = null
+                    tokAzuriranja.stanje = when {
+                        rezultat.isFailure -> StanjeAzuriranja.GRESKA_PROVERE
+                        isto -> prethodnoStanje.let {
+                            if (it == StanjeAzuriranja.GRESKA_PROVERE) StanjeAzuriranja.NOVO else it
+                        }
+                        izdanje != null -> StanjeAzuriranja.NOVO
+                        else -> StanjeAzuriranja.AZURNO
+                    }
                 }
             }
         }
