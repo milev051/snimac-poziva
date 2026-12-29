@@ -1,5 +1,5 @@
 # Svaki push na main pravi novo izdanje sa APK-om; aplikacija na telefonu
-# ga sama nađe i instalira. Broj verzije je redni broj ovog workflow-a.
+# ga sama nađe i nudi Androidovu instalaciju. Kod 5 je rezervisan za lokalni APK.
 name: Izdanje
 
 on:
@@ -43,15 +43,16 @@ jobs:
           POTPIS_FAJL: ${{ runner.temp }}/potpis.jks
           POTPIS_LOZINKA: ${{ secrets.POTPIS_LOZINKA }}
         run: |
-          VERZIJA="1.${{ github.run_number }}"
+          KOD=$((${{ github.run_number }} + 1))
+          VERZIJA="1.$KOD"
           echo "VERZIJA=$VERZIJA" >> "$GITHUB_ENV"
           chmod +x gradlew
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease \
-            -PverzijaKod=${{ github.run_number }} -PverzijaIme=$VERZIJA
+            -PverzijaKod="$KOD" -PverzijaIme="$VERZIJA"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/pozivi-$VERZIJA.apk"
-          # Bez ovoga bi APK potpisan debug ključem pokvario ažuriranje na telefonu.
+          # SHA-256 sertifikata sertifikovanog javnog APK-a 1.4.
           ALATI=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$ALATI/apksigner" verify --print-certs "$RUNNER_TEMP/pozivi-$VERZIJA.apk" | grep -q "CN=Pozivi"
+          "$ALATI/apksigner" verify --print-certs "$RUNNER_TEMP/pozivi-$VERZIJA.apk" | grep -Fx "Signer #1 certificate SHA-256 digest: d03731ce51ff3ef45ddf689e2267a7a7aac640efda00d9974fd473d1227b4a67"
 
       - name: Objavi izdanje
         env:

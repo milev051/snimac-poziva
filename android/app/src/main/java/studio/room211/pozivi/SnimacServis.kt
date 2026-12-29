@@ -20,6 +20,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /**
@@ -57,6 +58,7 @@ class SnimacServis : AccessibilityService() {
         Dnevnik.upisi(this, "Servis pristupačnosti je zaustavljen")
         zavrsi()
         prestaniPracenje()
+        pozivUToku = false
         super.onDestroy()
     }
 
@@ -99,8 +101,12 @@ class SnimacServis : AccessibilityService() {
 
     private fun promena(stanje: Int) {
         when (stanje) {
-            TelephonyManager.CALL_STATE_RINGING -> Dnevnik.upisi(this, "Poziv zvoni")
+            TelephonyManager.CALL_STATE_RINGING -> {
+                pozivUToku = true
+                Dnevnik.upisi(this, "Poziv zvoni")
+            }
             TelephonyManager.CALL_STATE_OFFHOOK -> {
+                pozivUToku = true
                 if (pocetak != 0L) return
                 pocetak = System.currentTimeMillis()
                 val nacin = Podesavanja(this).nacin
@@ -118,6 +124,7 @@ class SnimacServis : AccessibilityService() {
                 if (pocetak != 0L) Dnevnik.upisi(this, "Poziv završen")
                 zavrsi()
                 pocetak = 0L
+                pozivUToku = false
                 // Sistemski snimač upisuje fajl par sekundi posle kraja poziva.
                 Poslovi.skenirajUskoro(this)
             }
@@ -236,27 +243,37 @@ class SnimacServis : AccessibilityService() {
         val trajanje = System.currentTimeMillis() - pocetak
         val vreme = pocetak
         val vrh = najjace
+        obradeSnimka.incrementAndGet()
         thread(name = "pojacanje") {
-            val k = runCatching { Pojacanje.obradi(f, HZ) }
-                .onFailure { Dnevnik.upisi(this, "Pojačanje nije uspelo: ${it.message}") }
-                .getOrDefault(1f)
-            Dnevnik.upisi(this, "Snimak sačuvan: ${f.length() / 1024} KB, najjači zvuk $vrh" +
-                (if (vrh == 0) " (tišina)" else "") + ", pojačano ${"%.1f".format(Locale.US, k)}×")
-            // Dnevnik poziva dobije novi red tek posle kraja poziva.
-            glavna.postDelayed({
-                val poziv = Poziv(
-                    id = "app:${f.name}",
-                    uri = android.net.Uri.fromFile(f).toString(),
-                    naziv = "Poziv",
-                    vreme = vreme,
-                    trajanjeMs = trajanje,
-                    izvor = Poziv.IZVOR_APLIKACIJA,
-                )
-                thread {
-                    val naziv = Sagovornici.imeIliBroj(this, poziv) ?: poziv.naziv
-                    Pozivi.dodaj(this, listOf(poziv.copy(naziv = naziv)))
-                }
-            }, 2_500)
+            try {
+                val k = runCatching { Pojacanje.obradi(f, HZ) }
+                    .onFailure { Dnevnik.upisi(this, "Pojačanje nije uspelo: ${it.message}") }
+                    .getOrDefault(1f)
+                Dnevnik.upisi(this, "Snimak sačuvan: ${f.length() / 1024} KB, najjači zvuk $vrh" +
+                    (if (vrh == 0) " (tišina)" else "") + ", pojačano ${"%.1f".format(Locale.US, k)}×")
+                // Dnevnik poziva dobije novi red tek posle kraja poziva.
+                glavna.postDelayed({
+                    val poziv = Poziv(
+                        id = "app:${f.name}",
+                        uri = android.net.Uri.fromFile(f).toString(),
+                        naziv = "Poziv",
+                        vreme = vreme,
+                        trajanjeMs = trajanje,
+                        izvor = Poziv.IZVOR_APLIKACIJA,
+                    )
+                    thread {
+                        try {
+                            val naziv = Sagovornici.imeIliBroj(this, poziv) ?: poziv.naziv
+                            Pozivi.dodaj(this, listOf(poziv.copy(naziv = naziv)))
+                        } finally {
+                            obradeSnimka.decrementAndGet()
+                        }
+                    }
+                }, 2_500)
+            } catch (e: Exception) {
+                obradeSnimka.decrementAndGet()
+                Dnevnik.upisi(this, "Završetak snimka nije uspeo: ${e.message}")
+            }
         }
     }
 
@@ -277,6 +294,10 @@ class SnimacServis : AccessibilityService() {
     }
 
     companion object {
+        @Volatile private var pozivUToku = false
+        private val obradeSnimka = AtomicInteger()
+        internal val snimanjeIliObradaUToku get() = pozivUToku || obradeSnimka.get() > 0
+
         /**
          * Zvuk poziva iz telefona, oba smera pa samo sagovornik. Android ga
          * zvanično daje samo sistemskim aplikacijama; neki telefoni ga ipak

@@ -20,8 +20,10 @@ import androidx.work.workDataOf
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 object Poslovi {
+    internal val aktivniPrepisi = AtomicInteger()
     private const val ODRZAVANJE = "odrzavanje"
 
     /** Prepis čeka internet u redu poslova, pa dugme radi i bez mreže. */
@@ -67,6 +69,15 @@ class OdrzavanjePosao(context: Context, params: WorkerParameters) : Worker(conte
 
 class PrepisPosao(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
+        Poslovi.aktivniPrepisi.incrementAndGet()
+        return try {
+            uradiPrepis()
+        } finally {
+            Poslovi.aktivniPrepisi.decrementAndGet()
+        }
+    }
+
+    private fun uradiPrepis(): Result {
         val ctx = applicationContext
         val id = inputData.getString("id") ?: return Result.failure()
         val poziv = Pozivi.nadji(ctx, id) ?: return Result.failure()

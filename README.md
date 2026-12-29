@@ -62,10 +62,18 @@ poziva se pojača do 24× tako da glasni delovi budu blizu punog nivoa
 
 ## Ažuriranje
 
-Svaki push na `main` koji menja `android/` pokreće `.github/workflows/izdanje.yml`:
-testovi, APK potpisan stalnim ključem, izdanje `v1.<broj>` na GitHub-u.
-Aplikacija pri otvaranju proveri izdanja. Dugme „Preuzmi i instaliraj“ je
-aktivno samo kad postoji novija verzija; samo ažuriranje ne postoji.
+Svaka nova verzija Poziva objavljuje se na GitHub-u bez dodatne potvrde.
+Push na `main` koji menja `android/` ili workflow pokreće
+`.github/workflows/izdanje.yml`: testove, potpisivanje stalnim ključem i
+objavu APK-a. Od izdanja 1.6 kod verzije je broj pokretanja workflow-a plus
+jedan, jer je kod 5 upotrebljen za lokalni APK 1.5.
+
+Dugme na vrhu pokazuje instaliranu verziju i stanje ažuriranja. Pozivi pri
+otvaranju proveravaju GitHub. Kada je dozvoljena instalacija iz Poziva,
+aplikacija sama preuzima novo izdanje i otvara Androidovu potvrdu. Ako
+dozvola nedostaje, dugme otvara njena podešavanja. Ažuriranje čeka kraj poziva,
+snimanja i prepisa. Posle otkazivanja ili greške isti pokušaj pokreće se
+ponovnim dodirom na dugme.
 
 Ključ za potpis je van repoa: `~/.config/snimac-poziva/` (lokalno) i tajne
 `POTPIS_BASE64`, `POTPIS_LOZINKA` na GitHub-u. **Ako se ključ izgubi, telefon
@@ -86,14 +94,9 @@ cd android
 ./build.sh install  # i instalacija preko adb
 ```
 
-Za lokalni APK koji se instalira preko objavljenog, proveri redni broj
-poslednjeg izdanja i broj poslednjeg pokretanja workflow-a Izdanje. Izaberi kod
-veći od objavljenog i najviše jednak sledećem broju workflow-a. Na primer, posle
-izdanja i workflow-a broj 4:
-
-```bash
-ORG_GRADLE_PROJECT_verzijaKod=5 ORG_GRADLE_PROJECT_verzijaIme=1.5 ./build.sh
-```
+Za lokalni APK koji nasleđuje objavljeno izdanje zadaj `verzijaKod` i
+`verzijaIme` preko Gradle svojstava. Kod mora biti veći od instaliranog, a
+planirano javno izdanje mora imati još veći kod ako je sadržaj drugačiji.
 
 Stalni potpis proveri poređenjem SHA-256 otiska sertifikata iz
 `apksigner verify --print-certs` sa otiskom APK-a iz poslednjeg izdanja.

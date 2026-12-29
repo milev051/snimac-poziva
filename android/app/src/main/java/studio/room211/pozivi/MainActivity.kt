@@ -44,8 +44,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dozvole: LinearLayout
     private lateinit var lista: LinearLayout
     private lateinit var azuriranjeDugme: MaterialButton
-    private lateinit var azuriranjeTekst: TextView
-    private var izdanje: Azuriranje.Izdanje? = null
+    private val azuriranjeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val instalater = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        tokAzuriranja.stanje = StanjeAzuriranja.PONOVI
+        osveziAzuriranje()
+    }
+    private val azuriranjeTick = object : Runnable {
+        override fun run() {
+            osveziAzuriranje()
+            azuriranjeHandler.postDelayed(this, 1000)
+        }
+    }
     private var ucitavaPrepis = false
     private lateinit var dnevnikTekst: TextView
     private val promena: () -> Unit = { runOnUiThread { osveziListu(); osveziDnevnik() } }
@@ -73,8 +82,9 @@ class MainActivity : AppCompatActivity() {
 
         val koren = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(20), dp(16), dp(32))
+            setPadding(dp(16), dp(8), dp(16), dp(32))
         }
+        koren.addView(dugmeAzuriranja())
         koren.addView(TextView(this).apply {
             text = "Pozivi"
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium)
@@ -84,7 +94,6 @@ class MainActivity : AppCompatActivity() {
         koren.addView(dozvole)
         koren.addView(karticaPoziva())
         koren.addView(karticaPodesavanja())
-        koren.addView(karticaAzuriranja())
         koren.addView(karticaDnevnika())
         setContentView(ScrollView(this).apply { addView(koren); isFillViewport = true })
 
@@ -93,6 +102,9 @@ class MainActivity : AppCompatActivity() {
             if (nedostaju.isNotEmpty()) traziDozvole.launch(nedostaju.toTypedArray())
         }
         otvoriIzObavestenja(intent)
+        if (tokAzuriranja.stanje in setOf(StanjeAzuriranja.POCETNO, StanjeAzuriranja.AZURNO, StanjeAzuriranja.GRESKA_PROVERE)) {
+            proveriAzuriranje()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -102,17 +114,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        vidljiva = true
         Pozivi.slusaj(promena)
         osveziDozvole()
         osveziListu()
         skeniraj()
         osveziDnevnik()
-        proveriAzuriranje()
+        azuriranjeHandler.post(azuriranjeTick)
     }
 
     override fun onPause() {
-        vidljiva = false
+        azuriranjeHandler.removeCallbacks(azuriranjeTick)
         Pozivi.prestani(promena)
         super.onPause()
     }
@@ -170,9 +181,6 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             }.onFailure { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-        }
-        if (!Azuriranje.smeDaInstalira(this)) stavke += Triple("Instaliranje ažuriranja", "da dugme za ažuriranje može da instalira novu verziju") {
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
         }
         if (!ima(Manifest.permission.READ_CONTACTS)) stavke += Triple(
             "Kontakti (opciono)",
@@ -373,40 +381,95 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- ažuriranje ----------
 
-    private fun karticaAzuriranja(): View {
-        val (kartica, s) = kartica("Verzija i ažuriranje")
-        azuriranjeTekst = telo("Instalirano: ${Azuriranje.trenutnaVerzija(this)}")
-        s.addView(azuriranjeTekst)
-        azuriranjeDugme = dugme("Proveravam…") { izdanje?.let { instaliraj(it) } ?: proveriAzuriranje() }
-        azuriranjeDugme.isEnabled = false
-        s.addView(azuriranjeDugme)
-        s.addView(telo("Izdanja: github.com/${Azuriranje.REPO}/releases"))
-        return kartica
+    private fun dugmeAzuriranja(): View {
+        azuriranjeDugme = dugme("", tonal = true) { osveziAzuriranje(rucno = true) }.apply {
+            minHeight = dp(64)
+            textSize = 16f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(8)
+            }
+        }
+        return azuriranjeDugme
     }
 
-    /** Dugme je aktivno samo kad postoji novija verzija ili kad provera nije uspela. */
+    private val podaciAzuriranja by lazy { getSharedPreferences("azuriranje", MODE_PRIVATE) }
+    private val verzijaAplikacije by lazy { Azuriranje.trenutnaVerzija(this) }
+
+    private fun pozivIliPrepisUToku(): Boolean {
+        if (SnimacServis.snimanjeIliObradaUToku || Poslovi.aktivniPrepisi.get() > 0) return true
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return false
+        return runCatching { getSystemService(TelecomManager::class.java)?.isInCall ?: true }.getOrDefault(true)
+    }
+
+    private fun osveziAzuriranje(rucno: Boolean = false) {
+        val dozvola = Azuriranje.smeDaInstalira(this)
+        val zauzeto = pozivIliPrepisUToku()
+        val oznaka = tokAzuriranja.izdanje?.oznaka.orEmpty()
+        val pokusano = podaciAzuriranja.getString("pokusano", null) == oznaka
+        if (!isFinishing && !isDestroyed && hasWindowFocus()) {
+            when (korakAzuriranja(tokAzuriranja.stanje, dozvola, zauzeto, pokusano, rucno)) {
+                KorakAzuriranja.CEKAJ -> Unit
+                KorakAzuriranja.PROVERI -> proveriAzuriranje()
+                KorakAzuriranja.DOZVOLA -> startActivity(Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"),
+                ))
+                KorakAzuriranja.PREUZMI -> tokAzuriranja.izdanje?.let(::preuzmiIzdanje)
+                KorakAzuriranja.INSTALIRAJ -> otvoriInstalater()
+            }
+        }
+        val stanje = tokAzuriranja.stanje
+        azuriranjeDugme.text = tekstAzuriranja(
+            verzijaAplikacije, stanje, oznaka, tokAzuriranja.napredak, dozvola, zauzeto, pokusano,
+        )
+        azuriranjeDugme.isEnabled = korakAzuriranja(stanje, dozvola, zauzeto, pokusano, rucno = true) != KorakAzuriranja.CEKAJ
+    }
+
     private fun proveriAzuriranje() {
-        azuriranjeDugme.isEnabled = false
-        azuriranjeDugme.text = "Proveravam…"
+        tokAzuriranja.stanje = StanjeAzuriranja.PROVERA
+        val verzija = verzijaAplikacije
         thread {
-            val r = runCatching { Azuriranje.poslednje() }
+            val rezultat = runCatching { Azuriranje.poslednje() }
             runOnUiThread {
-                r.onSuccess {
-                    if (Azuriranje.novije(Azuriranje.trenutnaVerzija(this), it.oznaka)) {
-                        izdanje = it
-                        azuriranjeDugme.text = "Preuzmi i instaliraj ${it.oznaka}"
-                        azuriranjeDugme.isEnabled = true
-                    } else {
-                        izdanje = null
-                        azuriranjeDugme.text = "Imaš najnoviju verziju"
-                    }
-                }.onFailure {
-                    izdanje = null
-                    azuriranjeDugme.text = "Provera nije uspela, probaj ponovo"
-                    azuriranjeDugme.isEnabled = true
+                tokAzuriranja.izdanje = rezultat.getOrNull()?.takeIf { Azuriranje.novije(verzija, it.oznaka) }
+                tokAzuriranja.stanje = when {
+                    rezultat.isFailure -> StanjeAzuriranja.GRESKA_PROVERE
+                    tokAzuriranja.izdanje != null -> StanjeAzuriranja.NOVO
+                    else -> StanjeAzuriranja.AZURNO
                 }
             }
         }
+    }
+
+    private fun preuzmiIzdanje(izdanje: Azuriranje.Izdanje) {
+        podaciAzuriranja.edit().putString("pokusano", izdanje.oznaka).apply()
+        tokAzuriranja.napredak = null
+        tokAzuriranja.stanje = StanjeAzuriranja.PREUZIMANJE
+        val app = applicationContext
+        thread {
+            val rezultat = runCatching {
+                Azuriranje.preuzmi(app, izdanje.adresaApk) { procenat ->
+                    runOnUiThread { tokAzuriranja.napredak = procenat }
+                }
+            }
+            runOnUiThread {
+                tokAzuriranja.apk = rezultat.getOrNull()
+                tokAzuriranja.stanje = if (rezultat.isSuccess) StanjeAzuriranja.SPREMNO else StanjeAzuriranja.GRESKA_PREUZIMANJA
+            }
+        }
+    }
+
+    private fun otvoriInstalater() {
+        val apk = tokAzuriranja.apk
+        if (apk == null || !apk.isFile) {
+            tokAzuriranja.stanje = StanjeAzuriranja.GRESKA_PREUZIMANJA
+            return
+        }
+        tokAzuriranja.stanje = StanjeAzuriranja.INSTALACIJA
+        runCatching { instalater.launch(Azuriranje.instalacija(this, apk)) }
+            .onFailure { tokAzuriranja.stanje = StanjeAzuriranja.GRESKA_INSTALACIJE }
     }
 
     // ---------- dnevnik ----------
@@ -436,24 +499,6 @@ class MainActivity : AppCompatActivity() {
         dnevnikTekst.text = Dnevnik.procitaj(this).ifBlank {
             if (pristupacnostUkljucena()) "Još nema zapisa. Pozovi nekoga, pa se vrati ovde."
             else "Još nema zapisa. Pristupačnost → Pozivi nije uključena."
-        }
-    }
-
-    private fun instaliraj(i: Azuriranje.Izdanje) {
-        if (!Azuriranje.smeDaInstalira(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-            return
-        }
-        azuriranjeDugme.isEnabled = false
-        thread {
-            val r = runCatching {
-                val apk = Azuriranje.preuzmi(this, i.adresaApk) { pct -> runOnUiThread { azuriranjeDugme.text = "Preuzimam… $pct%" } }
-                Azuriranje.instaliraj(this, apk)
-            }
-            runOnUiThread {
-                azuriranjeDugme.isEnabled = r.isFailure
-                azuriranjeDugme.text = r.fold({ "Instaliram ${i.oznaka}…" }, { "Ažuriranje nije uspelo, probaj ponovo" })
-            }
         }
     }
 
@@ -509,6 +554,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_POZIV = "poziv"
-        @Volatile var vidljiva = false
+        private val tokAzuriranja = TokAzuriranja()
     }
 }

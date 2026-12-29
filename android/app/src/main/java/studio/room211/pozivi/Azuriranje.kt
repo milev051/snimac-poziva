@@ -6,9 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
-import android.os.Build
-import android.util.Log
+import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -17,7 +15,7 @@ import java.net.URL
 /**
  * Ažuriranje iz GitHub izdanja. Svaki push na main pravi novo izdanje
  * (.github/workflows/izdanje.yml). Aplikacija pri otvaranju proveri ima li
- * novije verzije, a preuzima je i instalira tek na dugme.
+ * novije verzije, preuzme je i otvori sistemsku potvrdu instalacije.
  */
 object Azuriranje {
     const val REPO = "milev051/snimac-poziva"
@@ -87,7 +85,7 @@ object Azuriranje {
             veza.setRequestProperty("User-Agent", "Pozivi-Android")
             if (veza.responseCode !in 200..299) error("Preuzimanje je vratilo HTTP ${veza.responseCode}")
             val ukupno = veza.contentLength.toLong()
-            val fajl = File(context.cacheDir, "azuriranje.apk")
+            val fajl = File(File(context.cacheDir, "azuriranje").apply { mkdirs() }, "pozivi.apk")
             veza.inputStream.use { ulaz ->
                 fajl.outputStream().use { izlaz ->
                     val bafer = ByteArray(64 * 1024)
@@ -109,27 +107,11 @@ object Azuriranje {
 
     fun smeDaInstalira(context: Context) = context.packageManager.canRequestPackageInstalls()
 
-    /** Instalacija kroz PackageInstaller sesiju, da bi ažuriranje moglo bez potvrde. */
-    fun instaliraj(context: Context, apk: File) {
-        val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        params.setAppPackageName(context.packageName)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-        }
-        val id = installer.createSession(params)
-        installer.openSession(id).use { sesija ->
-            sesija.openWrite("pozivi.apk", 0, apk.length()).use { izlaz ->
-                apk.inputStream().use { it.copyTo(izlaz) }
-                sesija.fsync(izlaz)
-            }
-            val povratak = PendingIntent.getBroadcast(
-                context, id,
-                Intent(context, InstalacijaPrijemnik::class.java),
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            sesija.commit(povratak.intentSender)
-        }
+    fun instalacija(context: Context, apk: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fajlovi", apk)
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     fun javi(context: Context, naslov: String, tekst: String, akcija: Intent) {
@@ -144,32 +126,6 @@ object Azuriranje {
             .setAutoCancel(true)
             .build()
         runCatching { context.getSystemService(NotificationManager::class.java)?.notify(Obavestenja.ID_AZURIRANJE, n) }
-    }
-}
-
-/** Odgovor sistemskog instalatera. */
-class InstalacijaPrijemnik : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                @Suppress("DEPRECATION")
-                val potvrda = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-                if (MainActivity.vidljiva) {
-                    context.startActivity(potvrda.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } else {
-                    Azuriranje.javi(context, "Ažuriranje je spremno", "Dodirni da instaliraš novu verziju.", potvrda)
-                }
-            }
-            PackageInstaller.STATUS_SUCCESS -> Unit
-            else -> {
-                val poruka = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-                Log.w("Azuriranje", "Instalacija nije uspela ($status): $poruka")
-                if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
-                    Azuriranje.javi(context, "Ažuriranje nije uspelo", poruka.ifBlank { "Status $status" },
-                        Intent(context, MainActivity::class.java))
-                }
-            }
-        }
     }
 }
 
