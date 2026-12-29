@@ -50,9 +50,15 @@ jobs:
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease \
             -PverzijaKod="$KOD" -PverzijaIme="$VERZIJA"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/pozivi-$VERZIJA.apk"
-          # SHA-256 sertifikata sertifikovanog javnog APK-a 1.4.
-          ALATI=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$ALATI/apksigner" verify --print-certs "$RUNNER_TEMP/pozivi-$VERZIJA.apk" | grep -Fx "Signer #1 certificate SHA-256 digest: d03731ce51ff3ef45ddf689e2267a7a7aac640efda00d9974fd473d1227b4a67"
+          # Otisak javnog APK-a 1.4. Izdvoji vrednost nezavisno od razmaka u ispisu.
+          ALATI="$ANDROID_HOME/build-tools/34.0.0"
+          SERTIFIKATI=$("$ALATI/apksigner" verify --print-certs "$RUNNER_TEMP/pozivi-$VERZIJA.apk")
+          printf '%s\n' "$SERTIFIKATI"
+          OTISAK=$(printf '%s\n' "$SERTIFIKATI" | awk '/Signer #1 certificate SHA-256 digest:/ { print tolower($NF) }')
+          test "$OTISAK" = d03731ce51ff3ef45ddf689e2267a7a7aac640efda00d9974fd473d1227b4a67 || {
+            echo "APK nije potpisan sertifikatom javnog izdanja 1.4." >&2
+            exit 1
+          }
 
       - name: Objavi izdanje
         env:
